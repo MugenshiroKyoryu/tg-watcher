@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+# config.json มี URL เว็บ — เก็บไว้ในเครื่องและใน GitHub Secrets (WATCHER_CONFIG) เท่านั้น
+config.json
+# seen.db ต้อง commit เข้า repo — ห้ามใส่ในนี้

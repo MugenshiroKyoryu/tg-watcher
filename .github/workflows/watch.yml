@@ -1,0 +1,57 @@
+name: web-watcher
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # ทุก 5 นาที (ถี่สุดที่ GitHub ยอม)
+  workflow_dispatch:         # กดรันเองได้จากแท็บ Actions
+
+permissions:
+  contents: write            # ต้องใช้เพื่อ commit seen.db กลับเข้า repo
+
+concurrency:
+  group: web-watcher         # ถ้ารอบก่อนยังไม่จบ รอบใหม่จะรอคิว ไม่รันชนกัน
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check websites
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WATCHER_CONFIG: ${{ secrets.WATCHER_CONFIG }}   # เนื้อหา config.json ทั้งไฟล์
+          SEEN_KEY: ${{ secrets.SEEN_KEY }}               # กุญแจลับสำหรับ hash ใน seen.db
+        run: python watcher.py --once --private
+
+      - name: Save seen.db / keepalive
+        if: always()
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add seen.db 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            # มีเรื่องใหม่ → บันทึกว่าแจ้งไปแล้ว
+            git commit -m "update seen.db"
+            git push
+          else
+            # ไม่มีเรื่องใหม่นานเกิน 45 วัน → commit เปล่ากัน GitHub ปิด workflow ตอนครบ 60 วัน
+            last=$(git log -1 --format=%ct)
+            now=$(date +%s)
+            if [ $(( (now - last) / 86400 )) -ge 45 ]; then
+              git commit --allow-empty -m "keepalive"
+              git push
+            fi
+          fi
